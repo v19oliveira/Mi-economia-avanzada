@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mi Economía Avanzada</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; padding: 15px; background: #f5f5f5; }
+  h1 { text-align: center; }
+  input, select, button { margin: 5px 0; padding: 8px; width: 100%; }
+  table { width: 100%; margin-top: 15px; border-collapse: collapse; background: white; }
+  th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+  th { background-color: #f4f4f4; }
+  .positivo { color: green; }
+  .negativo { color: red; }
+  .contenedor { background: white; padding: 15px; border-radius: 10px; margin-bottom: 20px; }
+</style>
+</head>
+<body>
+
+<h1>📊 Mi Economía Avanzada</h1>
+
+<div class="contenedor">
+  <h2>Nuevo registro</h2>
+  <select id="tipo">
+    <option value="ingreso">Ingreso</option>
+    <option value="gasto">Gasto</option>
+  </select>
+  <input type="date" id="fecha">
+  <input type="text" id="descripcion" placeholder="Descripción">
+  <input type="number" id="cantidad" placeholder="Cantidad €">
+  <select id="categoria">
+    <option value="general">General</option>
+    <option value="alimentacion">Alimentación</option>
+    <option value="transporte">Transporte</option>
+    <option value="ocio">Ocio</option>
+    <option value="vivienda">Vivienda</option>
+    <option value="otros">Otros</option>
+  </select>
+  <button onclick="agregar()">Añadir</button>
+</div>
+
+<div class="contenedor">
+  <h2>Filtros</h2>
+  <select id="mesFiltro" onchange="actualizarTabla()"></select>
+  <select id="anoFiltro" onchange="actualizarTabla()"></select>
+</div>
+
+<div class="contenedor">
+  <h2>Resumen</h2>
+  <p>Ingresos: <span id="totalIngresos" class="positivo">0€</span></p>
+  <p>Gastos: <span id="totalGastos" class="negativo">0€</span></p>
+  <p>Balance: <span id="balance">0€</span></p>
+  <p id="consejo"></p>
+</div>
+
+<div class="contenedor">
+  <canvas id="graficoBalance" height="100"></canvas>
+  <canvas id="graficoCategorias" height="100"></canvas>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Fecha</th>
+      <th>Tipo</th>
+      <th>Descripción</th>
+      <th>Categoría</th>
+      <th>Cantidad</th>
+    </tr>
+  </thead>
+  <tbody id="tablaRegistros"></tbody>
+</table>
+
+<script>
+let registros = JSON.parse(localStorage.getItem('registros')) || [];
+
+function inicializarFiltros() {
+  const mesFiltro = document.getElementById('mesFiltro');
+  const anoFiltro = document.getElementById('anoFiltro');
+  mesFiltro.innerHTML = '<option value="">Todos los meses</option>';
+  anoFiltro.innerHTML = '<option value="">Todos los años</option>';
+  for (let m = 1; m <= 12; m++) {
+    mesFiltro.innerHTML += `<option value="${m}">${m}</option>`;
+  }
+  const anoActual = new Date().getFullYear();
+  for (let a = anoActual; a >= anoActual - 5; a--) {
+    anoFiltro.innerHTML += `<option value="${a}">${a}</option>`;
+  }
+}
+
+function actualizarTabla() {
+  let ingresos = 0, gastos = 0;
+  const tabla = document.getElementById('tablaRegistros');
+  const mesSel = document.getElementById('mesFiltro').value;
+  const anoSel = document.getElementById('anoFiltro').value;
+  tabla.innerHTML = '';
+
+  const filtrados = registros.filter(r => {
+    const fechaObj = new Date(r.fecha);
+    const mes = fechaObj.getMonth() + 1;
+    const ano = fechaObj.getFullYear();
+    return (!mesSel || mes == mesSel) && (!anoSel || ano == anoSel);
+  });
+
+  filtrados.forEach(r => {
+    const fila = `<tr>
+      <td>${r.fecha}</td>
+      <td>${r.tipo}</td>
+      <td>${r.descripcion}</td>
+      <td>${r.categoria}</td>
+      <td class="${r.tipo==='ingreso'?'positivo':'negativo'}">${r.cantidad}€</td>
+    </tr>`;
+    tabla.innerHTML += fila;
+    if (r.tipo === 'ingreso') ingresos += r.cantidad;
+    else gastos += r.cantidad;
+  });
+
+  document.getElementById('totalIngresos').textContent = ingresos + '€';
+  document.getElementById('totalGastos').textContent = gastos + '€';
+  document.getElementById('balance').textContent = (ingresos - gastos) + '€';
+  
+  mostrarConsejos(ingresos, gastos);
+  actualizarGraficos(filtrados);
+  localStorage.setItem('registros', JSON.stringify(registros));
+}
+
+function agregar() {
+  const tipo = document.getElementById('tipo').value;
+  const fecha = document.getElementById('fecha').value;
+  const descripcion = document.getElementById('descripcion').value;
+  const cantidad = parseFloat(document.getElementById('cantidad').value);
+  const categoria = document.getElementById('categoria').value;
+
+  if (!fecha || !descripcion || isNaN(cantidad)) {
+    alert("Completa todos los campos");
+    return;
+  }
+
+  registros.push({ tipo, fecha, descripcion, cantidad, categoria });
+  actualizarTabla();
+}
+
+function mostrarConsejos(ingresos, gastos) {
+  const consejo = document.getElementById('consejo');
+  if (ingresos === 0) {
+    consejo.textContent = "No hay ingresos registrados para este periodo.";
+  } else if (gastos > ingresos * 0.7) {
+    consejo.textContent = "⚠ Estás gastando más del 70% de tus ingresos. Revisa gastos en categorías prioritarias.";
+  } else {
+    consejo.textContent = "✅ Buen balance. Sigue así.";
+  }
+}
+
+let graficoBalance, graficoCategorias;
+
+function actualizarGraficos(data) {
+  const meses = [...new Set(data.map(r => r.fecha.slice(0,7)))];
+  const balanceMensual = meses.map(m => {
+    let ing = 0, gas = 0;
+    data.filter(r => r.fecha.startsWith(m)).forEach(r => {
+      if (r.tipo === 'ingreso') ing += r.cantidad;
+      else gas += r.cantidad;
+    });
+    return ing - gas;
+  });
+
+  if (graficoBalance) graficoBalance.destroy();
+  graficoBalance = new Chart(document.getElementById('graficoBalance'), {
+    type: 'line',
+    data: {
+      labels: meses,
+      datasets: [{
+        label: 'Balance mensual (€)',
+        data: balanceMensual,
+        borderColor: 'blue',
+        fill: false
+      }]
+    }
+  });
+
+  const categorias = {};
+  data.forEach(r => {
+    if (r.tipo === 'gasto') {
+      categorias[r.categoria] = (categorias[r.categoria] || 0) + r.cantidad;
+    }
+  });
+
+  if (graficoCategorias) graficoCategorias.destroy();
+  graficoCategorias = new Chart(document.getElementById('graficoCategorias'), {
+    type: 'pie',
+    data: {
+      labels: Object.keys(categorias),
+      datasets: [{
+        data: Object.values(categorias),
+        backgroundColor: ['#f44336','#ff9800','#4caf50','#2196f3','#9c27b0','#607d8b']
+      }]
+    }
+  });
+}
+
+inicializarFiltros();
+actualizarTabla();
+</script>
+
+</body>
+</html>
